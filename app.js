@@ -21,6 +21,7 @@
     search: "",
     filter: "all",
     equipmentTypeFilter: "all",
+    loadedModules: new Set(),
     loadToken: 0
   };
 
@@ -619,6 +620,15 @@
     return window.matchMedia("(max-width: 760px)").matches;
   }
 
+  function renderModuleLoadingPage() {
+    const { title, description } = moduleDetails[state.activeModule];
+    return `
+      <div class="page">
+        <div class="page-heading"><div><h1>${title}</h1><p>${description}</p></div></div>
+        <div class="module-loading"><span class="loader"></span><span>Carregando dados...</span></div>
+      </div>`;
+  }
+
   function renderQuickWithdrawalItems() {
     const needle = state.quickWithdrawalSearch.toLocaleLowerCase("pt-BR");
     const isSupply = state.quickWithdrawalType === "supplies";
@@ -792,13 +802,15 @@
       ["fuelings", icons.fuel, "Abastecimentos"],
       ["withdrawals", icons.swap, "Retiradas por funcionário"]
     ];
-    const content = state.activeModule === "ppe"
-      ? renderPpePage()
-      : state.activeModule === "supplies"
-        ? renderSuppliesPage()
-      : state.activeModule === "withdrawals"
-        ? renderWithdrawalsPage()
-        : renderRecordsPage();
+    const content = !state.loadedModules.has(state.activeModule)
+      ? renderModuleLoadingPage()
+      : state.activeModule === "ppe"
+        ? renderPpePage()
+        : state.activeModule === "supplies"
+          ? renderSuppliesPage()
+          : state.activeModule === "withdrawals"
+            ? renderWithdrawalsPage()
+            : renderRecordsPage();
     app.innerHTML = `
       <div class="app-shell">
         <aside id="sidebar" class="sidebar">
@@ -836,15 +848,20 @@
     app.querySelectorAll("button[data-module]").forEach((button) => {
       button.addEventListener("click", () => {
         setMobileNavOpen(false);
-        state.activeModule = button.dataset.module;
+        const nextModule = button.dataset.module;
+        if (state.activeModule === nextModule) return;
+        state.activeModule = nextModule;
         state.search = "";
         state.filter = "all";
         state.equipmentTypeFilter = "all";
+        renderDashboard();
         void loadDashboard();
       });
     });
     mobileNavButton.addEventListener("click", () => setMobileNavOpen(!sidebar.classList.contains("mobile-open")));
     mobileNavBackdrop.addEventListener("click", () => setMobileNavOpen(false));
+
+    if (!state.loadedModules.has(state.activeModule)) return;
 
     if (state.activeModule === "ppe") {
       app.querySelector("#new-item").addEventListener("click", () => openItemModal());
@@ -1378,80 +1395,88 @@
     if (!state.session) return;
     const requestToken = ++state.loadToken;
     const mobileLayout = isMobileLayout();
+    const moduleId = mobileLayout ? "mobile-withdrawal" : state.activeModule;
     let results;
+
     if (mobileLayout) {
-    results = await Promise.all([
-      state.client.from("ppe_items").select("id,name,equipment_type,category,current_stock,minimum_stock").order("name"),
-      state.client.from("employees").select("id,full_name,status").eq("status", "active").order("full_name"),
-      state.client.from("supply_items").select("id,name,category,unit,current_stock,minimum_stock").order("name")
-    ]);
-    } else if (state.activeModule === "ppe") {
-    results = await Promise.all([
-      state.client.from("ppe_items").select("id,name,equipment_type,category,size,ca_number,current_stock,minimum_stock,created_at").order("name"),
-      state.client.from("stock_movements").select("id,item_id,movement_type,quantity,employee_id,employee_name,notes,created_at,ppe_items(name,equipment_type),employees(full_name)").order("created_at", { ascending: false }).limit(20),
-      state.client.from("employees").select("id,full_name,status").eq("status", "active").order("full_name")
-    ]);
-    } else if (state.activeModule === "supplies") {
-    results = await Promise.all([
-      state.client.from("supply_items").select("id,name,category,unit,current_stock,minimum_stock,created_at").order("name"),
-      state.client.from("supply_movements").select("id,item_id,movement_type,quantity,notes,created_at,supply_items(name,unit)").order("created_at", { ascending: false }).limit(20)
-    ]);
-    } else if (state.activeModule === "employees") {
-    results = [await state.client.from("employees").select("id,full_name,employee_number,position,department,admission_date,status,created_at").order("full_name")];
-    } else if (state.activeModule === "vacations") {
-    results = await Promise.all([
-      state.client.from("vacations").select("id,employee_id,start_date,end_date,status,notes,created_at,employees(full_name)").order("start_date", { ascending: false }),
-      state.client.from("employees").select("id,full_name,status").order("full_name")
-    ]);
-    } else if (state.activeModule === "vehicles") {
-    results = [await state.client.from("vehicles").select("id,plate,make,model,model_year,current_odometer,status,created_at").order("plate")];
-    } else if (state.activeModule === "withdrawals") {
-    results = [await state.client.from("stock_movements")
-      .select("id,item_id,movement_type,quantity,employee_id,employee_name,notes,created_at,ppe_items(name,equipment_type),employees(full_name)")
-      .eq("movement_type", "exit")
-      .order("created_at", { ascending: false })
-      .limit(1000)];
+      results = await Promise.all([
+        state.client.from("ppe_items").select("id,name,equipment_type,category,current_stock,minimum_stock").order("name"),
+        state.client.from("employees").select("id,full_name,status").eq("status", "active").order("full_name"),
+        state.client.from("supply_items").select("id,name,category,unit,current_stock,minimum_stock").order("name")
+      ]);
+    } else if (moduleId === "ppe") {
+      results = await Promise.all([
+        state.client.from("ppe_items").select("id,name,equipment_type,category,size,ca_number,current_stock,minimum_stock,created_at").order("name"),
+        state.client.from("stock_movements").select("id,item_id,movement_type,quantity,employee_id,employee_name,notes,created_at,ppe_items(name,equipment_type),employees(full_name)").order("created_at", { ascending: false }).limit(20),
+        state.client.from("employees").select("id,full_name,status").eq("status", "active").order("full_name")
+      ]);
+    } else if (moduleId === "supplies") {
+      results = await Promise.all([
+        state.client.from("supply_items").select("id,name,category,unit,current_stock,minimum_stock,created_at").order("name"),
+        state.client.from("supply_movements").select("id,item_id,movement_type,quantity,notes,created_at,supply_items(name,unit)").order("created_at", { ascending: false }).limit(20)
+      ]);
+    } else if (moduleId === "employees") {
+      results = [await state.client.from("employees").select("id,full_name,employee_number,position,department,admission_date,status,created_at").order("full_name")];
+    } else if (moduleId === "vacations") {
+      results = await Promise.all([
+        state.client.from("vacations").select("id,employee_id,start_date,end_date,status,notes,created_at,employees(full_name)").order("start_date", { ascending: false }),
+        state.client.from("employees").select("id,full_name,status").order("full_name")
+      ]);
+    } else if (moduleId === "vehicles") {
+      results = [await state.client.from("vehicles").select("id,plate,make,model,model_year,current_odometer,status,created_at").order("plate")];
+    } else if (moduleId === "withdrawals") {
+      results = [await state.client.from("stock_movements")
+        .select("id,item_id,movement_type,quantity,employee_id,employee_name,notes,created_at,ppe_items(name,equipment_type),employees(full_name)")
+        .eq("movement_type", "exit")
+        .order("created_at", { ascending: false })
+        .limit(1000)];
     } else {
-    results = await Promise.all([
-      state.client.from("fuelings").select("id,vehicle_id,fueled_at,odometer,fuel_type,liters,unit_price,total_cost,station,notes,vehicles(plate,model)").order("fueled_at", { ascending: false }).limit(500),
-      state.client.from("vehicles").select("id,plate,model,current_odometer,status").order("plate")
-    ]);
+      results = await Promise.all([
+        state.client.from("fuelings").select("id,vehicle_id,fueled_at,odometer,fuel_type,liters,unit_price,total_cost,station,notes,vehicles(plate,model)").order("fueled_at", { ascending: false }).limit(500),
+        state.client.from("vehicles").select("id,plate,model,current_odometer,status").order("plate")
+      ]);
     }
 
     if (requestToken !== state.loadToken) return;
     const failedResult = results.find((result) => result.error);
     if (failedResult) {
-    const moduleTitle = mobileLayout ? "retirada rápida" : moduleDetails[state.activeModule].title.toLocaleLowerCase("pt-BR");
-    console.error(`Falha ao carregar ${moduleTitle}:`, failedResult.error.message);
-    app.innerHTML = `<section class="center-screen"><div class="setup-card"><h1>Não foi possível carregar ${escapeHtml(moduleTitle)}</h1><p>Execute a versão atualizada de <strong>schema.sql</strong> no SQL Editor do Supabase e confira as permissões das tabelas. Se o problema continuar, fale com o administrador.</p><p class="load-error-detail"><strong>Detalhe técnico:</strong> ${escapeHtml(failedResult.error.message)}</p><button class="button button-primary" id="retry" type="button">Tentar novamente</button></div></section>`;
+      const moduleTitle = mobileLayout ? "retirada rápida" : moduleDetails[moduleId].title.toLocaleLowerCase("pt-BR");
+      if (state.loadedModules.has(moduleId)) {
+        console.error(`Falha ao atualizar ${moduleTitle}:`, failedResult.error.message);
+        showToast(`Não foi possível atualizar ${moduleTitle}. Exibindo os últimos dados carregados.`, true);
+        return;
+      }
+      console.error(`Falha ao carregar ${moduleTitle}:`, failedResult.error.message);
+      app.innerHTML = `<section class="center-screen"><div class="setup-card"><h1>Não foi possível carregar ${escapeHtml(moduleTitle)}</h1><p>Execute a versão atualizada de <strong>schema.sql</strong> no SQL Editor do Supabase e confira as permissões das tabelas. Se o problema continuar, fale com o administrador.</p><p class="load-error-detail"><strong>Detalhe técnico:</strong> ${escapeHtml(failedResult.error.message)}</p><button class="button button-primary" id="retry" type="button">Tentar novamente</button></div></section>`;
       app.querySelector("#retry").addEventListener("click", loadDashboard);
       return;
     }
 
     if (mobileLayout) {
-    state.items = results[0].data || [];
-    state.employees = results[1].data || [];
-    state.supplyItems = results[2].data || [];
-    } else if (state.activeModule === "ppe") {
-    state.items = results[0].data || [];
-    state.movements = results[1].data || [];
-    state.employees = results[2].data || [];
-    } else if (state.activeModule === "supplies") {
-    state.supplyItems = results[0].data || [];
-    state.supplyMovements = results[1].data || [];
-    } else if (state.activeModule === "employees") {
-    state.employees = results[0].data || [];
-    } else if (state.activeModule === "vacations") {
-    state.vacations = results[0].data || [];
-    state.employees = results[1].data || [];
-    } else if (state.activeModule === "vehicles") {
-    state.vehicles = results[0].data || [];
-    } else if (state.activeModule === "withdrawals") {
-    state.withdrawals = results[0].data || [];
+      state.items = results[0].data || [];
+      state.employees = results[1].data || [];
+      state.supplyItems = results[2].data || [];
+    } else if (moduleId === "ppe") {
+      state.items = results[0].data || [];
+      state.movements = results[1].data || [];
+      state.employees = results[2].data || [];
+    } else if (moduleId === "supplies") {
+      state.supplyItems = results[0].data || [];
+      state.supplyMovements = results[1].data || [];
+    } else if (moduleId === "employees") {
+      state.employees = results[0].data || [];
+    } else if (moduleId === "vacations") {
+      state.vacations = results[0].data || [];
+      state.employees = results[1].data || [];
+    } else if (moduleId === "vehicles") {
+      state.vehicles = results[0].data || [];
+    } else if (moduleId === "withdrawals") {
+      state.withdrawals = results[0].data || [];
     } else {
-    state.fuelings = results[0].data || [];
-    state.vehicles = results[1].data || [];
+      state.fuelings = results[0].data || [];
+      state.vehicles = results[1].data || [];
     }
+    state.loadedModules.add(moduleId);
     renderDashboard();
   }
 
@@ -1476,6 +1501,17 @@
     let sessionInitialized = false;
     state.client.auth.onAuthStateChange((event, session) => {
       if (state.session?.user?.id !== session?.user?.id) {
+        state.loadToken++;
+        state.loadedModules.clear();
+        state.items = [];
+        state.movements = [];
+        state.supplyItems = [];
+        state.supplyMovements = [];
+        state.employees = [];
+        state.vacations = [];
+        state.vehicles = [];
+        state.fuelings = [];
+        state.withdrawals = [];
         state.selectedWithdrawalEmployeeId = "";
         state.quickWithdrawalType = "ppe";
         state.quickWithdrawalSearch = "";
