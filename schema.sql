@@ -575,4 +575,119 @@ $$;
 revoke all on function public.create_supply_item(text, text, text, numeric, numeric) from public, anon;
 grant execute on function public.create_supply_item(text, text, text, numeric, numeric) to authenticated;
 
+create table if not exists public.time_punches (
+  id uuid primary key default gen_random_uuid(),
+  employee_id uuid not null references public.employees (id),
+  punch_type text not null check (punch_type in ('clock_in', 'break_start', 'break_end', 'clock_out')),
+  punched_at timestamptz not null default now(),
+  created_by uuid not null default auth.uid() references auth.users (id),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists time_punches_employee_date_idx
+  on public.time_punches (employee_id, punched_at desc, id desc);
+create index if not exists time_punches_punched_at_idx
+  on public.time_punches (punched_at desc);
+
+alter table public.time_punches enable row level security;
+
+drop policy if exists "Authenticated users can view time punches" on public.time_punches;
+create policy "Authenticated users can view time punches"
+  on public.time_punches for select to authenticated using (true);
+
+revoke all on public.time_punches from anon, authenticated;
+grant select on public.time_punches to authenticated;
+
+create or replace function public.record_time_punch(
+  p_employee_id uuid,
+  p_punch_type text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_employee_id uuid;
+  v_last_type text;
+  v_punch_id uuid;
+begin
+  if (select auth.uid()) is null then
+    raise exception 'authentication_required';
+  end if;
+
+  if p_punch_type is null
+    or p_punch_type not in ('clock_in', 'break_start', 'break_end', 'clock_out') then
+    raise exception 'invalid_time_punch';
+  end if;
+
+  select id into v_employee_id
+  from public.employees
+  where id = p_employee_id and status = 'active'
+  for update;
+
+  if not found then
+    raise exception 'employee_not_active';
+  end if;
+
+  select punch_type into v_last_type
+  from public.time_punches
+  where employee_id = p_employee_id
+  order by punched_at desc, id desc
+  limit 1;
+
+  if p_punch_type = 'clock_in' then
+    if v_last_type is not null and v_last_type <> 'clock_out' then
+      raise exception 'invalid_time_punch';
+    end if;
+  elsif p_punch_type = 'break_start' then
+    if v_last_type is null or v_last_type not in ('clock_in', 'break_end') then
+      raise exception 'invalid_time_punch';
+    end if;
+  elsif p_punch_type = 'break_end' then
+    if v_last_type is distinct from 'break_start' then
+      raise exception 'invalid_time_punch';
+    end if;
+  elsif p_punch_type = 'clock_out' then
+    if v_last_type is null or v_last_type not in ('clock_in', 'break_end') then
+      raise exception 'invalid_time_punch';
+    end if;
+  end if;
+
+  insert into public.time_punches (employee_id, punch_type, created_by)
+  values (p_employee_id, p_punch_type, (select auth.uid()))
+  returning id into v_punch_id;
+
+  return v_punch_id;
+end;
+$$;
+
+revoke all on function public.record_time_punch(uuid, text) from public, anon;
+grant execute on function public.record_time_punch(uuid, text) to authenticated;
+
+create or replace function public.get_latest_time_punches()
+returns table (
+  employee_id uuid,
+  punch_type text,
+  punched_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select distinct on (p.employee_id)
+    p.employee_id,
+    p.punch_type,
+    p.punched_at
+  from public.time_punches p
+  join public.employees e on e.id = p.employee_id
+  where e.status = 'active'
+    and (select auth.uid()) is not null
+  order by p.employee_id, p.punched_at desc, p.id desc
+$$;
+
+revoke all on function public.get_latest_time_punches() from public, anon;
+grant execute on function public.get_latest_time_punches() to authenticated;
+
 notify pgrst, 'reload schema';

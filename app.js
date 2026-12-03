@@ -15,9 +15,18 @@
     vehicles: [],
     fuelings: [],
     withdrawals: [],
+    timePunches: [],
+    latestTimePunches: [],
     selectedWithdrawalEmployeeId: "",
+    selectedClockEmployeeId: "",
     quickWithdrawalType: "ppe",
     quickWithdrawalSearch: "",
+    mobileView: "withdrawal",
+    timeClockDate: "",
+    timePunchSearch: "",
+    timeClockReady: false,
+    timeClockError: "",
+    clockSaving: false,
     search: "",
     filter: "all",
     equipmentTypeFilter: "all",
@@ -36,7 +45,8 @@
     people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5.5a3 3 0 0 1 0 5.8M18 14a5 5 0 0 1 3 4.5v1"/></svg>',
     calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 4h3m-3 3h7"/></svg>',
     car: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m5 11 1.5-5h11L19 11l2 2v6h-2v-2H5v2H3v-6l2-2Z"/><path d="M5 11h14M6 14h.01M18 14h.01"/></svg>',
-    fuel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M3 21h14M7 7h6v5H7zM16 9h2l2 2v6a2 2 0 0 0 4 0v-5l-2-2"/></svg>'
+    fuel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M3 21h14M7 7h6v5H7zM16 9h2l2 2v6a2 2 0 0 0 4 0v-5l-2-2"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
   };
 
   function brand() {
@@ -266,7 +276,8 @@
     vacations: { title: "Férias", description: "Registre a programação e acompanhe o status dos períodos." },
     vehicles: { title: "Veículos", description: "Mantenha os veículos e a quilometragem atualizados." },
     fuelings: { title: "Abastecimentos", description: "Registre litros, valores e quilometragem de cada abastecimento." },
-    withdrawals: { title: "Retiradas por funcionário", description: "Consulte o histórico de EPIs e EPCs entregues para cada funcionário." }
+    withdrawals: { title: "Retiradas por funcionário", description: "Consulte o histórico de EPIs e EPCs entregues para cada funcionário." },
+    timeclock: { title: "Controle de ponto", description: "Consulte as marcações de jornada registradas pela equipe." }
   };
 
   function displayDate(value) {
@@ -534,7 +545,10 @@
       <div class="page">
         <div class="page-heading">
           <div><h1>${title.title}</h1><p>${title.description}</p></div>
-          <button id="new-record" class="button button-primary" type="button">${icons.plus} ${actionLabels[state.activeModule]}</button>
+          <div class="page-actions">
+            ${state.activeModule === "employees" ? '<button id="import-employees" class="button button-secondary" type="button">Importar CSV</button>' : ""}
+            <button id="new-record" class="button button-primary" type="button">${icons.plus} ${actionLabels[state.activeModule]}</button>
+          </div>
         </div>
         <div class="stats-grid module-stats">
           <article class="stat-card"><div class="stat-top"><span>${recordLabels[state.activeModule]} registrados</span><span class="stat-icon">${icons[({ employees: "people", vacations: "calendar", vehicles: "car", fuelings: "fuel" })[state.activeModule]]}</span></div><strong class="stat-value">${count}</strong><div class="stat-foot">Registros no banco compartilhado</div></article>
@@ -616,6 +630,79 @@
       </div>`;
   }
 
+  const timePunchLabels = {
+    clock_in: "Entrada",
+    break_start: "Início do intervalo",
+    break_end: "Fim do intervalo",
+    clock_out: "Saída"
+  };
+
+  function localDateKey(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+
+  function formatDateTime(value) {
+    return value
+      ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value))
+      : "—";
+  }
+
+  function filteredTimePunches() {
+    const needle = state.timePunchSearch.toLocaleLowerCase("pt-BR");
+    return state.timePunches.filter((punch) => {
+      const employeeName = punch.employees?.full_name || "Funcionário";
+      return localDateKey(punch.punched_at) === state.timeClockDate
+        && (!needle || employeeName.toLocaleLowerCase("pt-BR").includes(needle));
+    });
+  }
+
+  function renderTimePunchRows() {
+    const rows = filteredTimePunches();
+    if (!rows.length) {
+      return `<tr><td class="table-empty" colspan="3"><strong>${state.timePunches.length ? "Nenhuma marcação para os filtros escolhidos." : "Nenhuma marcação de ponto registrada."}</strong>${state.timePunches.length ? "Altere a data ou a busca." : "As marcações feitas pelo celular aparecerão aqui."}</td></tr>`;
+    }
+    return rows.map((punch) => `<tr>
+      <td data-label="Funcionário"><div class="item-name"><span class="item-icon">${escapeHtml(initials(punch.employees?.full_name || "?"))}</span><div><strong>${escapeHtml(punch.employees?.full_name || "Funcionário")}</strong><span>Registro de jornada</span></div></div></td>
+      <td data-label="Marcação"><span class="badge ${punch.punch_type === "clock_out" ? "badge-low" : "badge-ok"}">${escapeHtml(timePunchLabels[punch.punch_type] || punch.punch_type)}</span></td>
+      <td data-label="Data e hora">${formatDateTime(punch.punched_at)}</td>
+    </tr>`).join("");
+  }
+
+  function renderTimeClockPage() {
+    if (!state.timeClockDate) state.timeClockDate = localDateInputValue();
+    const dayPunches = state.timePunches.filter((punch) => localDateKey(punch.punched_at) === state.timeClockDate);
+    const employeeCount = new Set(dayPunches.map((punch) => punch.employee_id)).size;
+    const latestPunch = dayPunches[0];
+    const rows = filteredTimePunches();
+    return `
+      <div class="page">
+        <div class="page-heading">
+          <div><h1>Controle de ponto</h1><p>Consulte as marcações de jornada registradas pela equipe.</p></div>
+        </div>
+        <div class="stats-grid module-stats">
+          <article class="stat-card"><div class="stat-top"><span>Marcações na data</span><span class="stat-icon">${icons.clock}</span></div><strong class="stat-value">${dayPunches.length}</strong><div class="stat-foot">Registros do dia selecionado</div></article>
+          <article class="stat-card"><div class="stat-top"><span>Funcionários identificados</span><span class="stat-icon">${icons.people}</span></div><strong class="stat-value">${employeeCount}</strong><div class="stat-foot">Com marcação nessa data</div></article>
+          <article class="stat-card"><div class="stat-top"><span>Última marcação</span><span class="stat-icon amber">${icons.clock}</span></div><strong class="stat-value stat-value-small">${latestPunch ? formatDateTime(latestPunch.punched_at) : "—"}</strong><div class="stat-foot">${latestPunch ? escapeHtml(latestPunch.employees?.full_name || "Funcionário") : "Nenhuma marcação na data"}</div></article>
+        </div>
+        <section class="content-card">
+          <div class="card-heading">
+            <div><h2>Histórico de marcações</h2><p>O horário é registrado pelo banco de dados.</p></div>
+            <div class="filters timeclock-filters">
+              <input id="time-punch-date" type="date" value="${escapeHtml(state.timeClockDate)}" aria-label="Filtrar por data">
+              <label class="search-box">${icons.search}<input id="time-punch-search" type="search" placeholder="Buscar funcionário..." value="${escapeHtml(state.timePunchSearch)}" aria-label="Buscar funcionário"></label>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Funcionário</th><th>Marcação</th><th>Data e hora</th></tr></thead>
+            <tbody id="time-punches-body">${renderTimePunchRows()}</tbody>
+          </table></div>
+          <div class="table-footer">${rows.length} ${rows.length === 1 ? "marcação exibida" : "marcações exibidas"} · Nesta versão não há edição nem cálculo de horas extras.</div>
+        </section>
+      </div>`;
+  }
+
   function isMobileLayout() {
     return window.matchMedia("(max-width: 760px)").matches;
   }
@@ -662,6 +749,36 @@
     }).join("");
   }
 
+  function renderMobileHeader() {
+    return `<header class="quick-mobile-header">
+      ${brand()}
+      <div class="quick-mobile-header-actions">
+        <nav class="quick-mobile-nav" aria-label="Módulo móvel">
+          <button class="quick-mobile-nav-button ${state.mobileView === "withdrawal" ? "active" : ""}" type="button" data-mobile-view="withdrawal" aria-current="${state.mobileView === "withdrawal" ? "page" : "false"}">Retirada</button>
+          <button class="quick-mobile-nav-button ${state.mobileView === "clock" ? "active" : ""}" type="button" data-mobile-view="clock" aria-current="${state.mobileView === "clock" ? "page" : "false"}">Ponto</button>
+        </nav>
+        <button id="quick-signout" class="button button-plain" type="button">Sair</button>
+      </div>
+    </header>`;
+  }
+
+  function attachMobileHeaderListeners() {
+    app.querySelector("#quick-signout").addEventListener("click", async () => {
+      const { error } = await state.client.auth.signOut();
+      if (error) {
+        showToast("Não foi possível encerrar a sessão. Tente novamente.", true);
+        console.error("Falha ao encerrar sessão:", error.message);
+      }
+    });
+    app.querySelectorAll("[data-mobile-view]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (state.mobileView === button.dataset.mobileView) return;
+        state.mobileView = button.dataset.mobileView;
+        renderDashboard();
+      });
+    });
+  }
+
   function renderMobileWithdrawalPage() {
     const activeEmployees = state.employees.filter((employee) => employee.status === "active");
     if (!activeEmployees.some((employee) => employee.id === state.selectedWithdrawalEmployeeId)) {
@@ -673,15 +790,12 @@
     const isSupply = state.quickWithdrawalType === "supplies";
     app.innerHTML = `
       <div class="quick-mobile-shell">
-        <header class="quick-mobile-header">
-          ${brand()}
-          <button id="quick-signout" class="button button-plain" type="button">Sair</button>
-        </header>
+        ${renderMobileHeader()}
         <main class="quick-mobile-main">
           <section class="quick-intro">
             <span class="quick-eyebrow">Estoque Emcol</span>
             <h1>Retirada rápida</h1>
-            <p>Escolha o que está retirando e confirme a quantidade. A tela é exclusiva para retiradas.</p>
+            <p>Escolha o que está retirando e confirme a quantidade.</p>
           </section>
           <section class="quick-type-section">
             <label class="quick-section-label">1. Tipo de retirada</label>
@@ -707,13 +821,7 @@
         <footer class="quick-mobile-footer">Emcol · Controle de retirada</footer>
       </div>`;
 
-    app.querySelector("#quick-signout").addEventListener("click", async () => {
-      const { error } = await state.client.auth.signOut();
-      if (error) {
-        showToast("Não foi possível encerrar a sessão. Tente novamente.", true);
-        console.error("Falha ao encerrar sessão:", error.message);
-      }
-    });
+    attachMobileHeaderListeners();
     app.querySelectorAll("[data-quick-type]").forEach((button) => {
       button.addEventListener("click", () => {
         state.quickWithdrawalType = button.dataset.quickType;
@@ -787,9 +895,118 @@
     });
   }
 
+  function getNextTimePunchTypes(lastType) {
+    if (!lastType || lastType === "clock_out") return ["clock_in"];
+    if (lastType === "clock_in") return ["break_start", "clock_out"];
+    if (lastType === "break_start") return ["break_end"];
+    if (lastType === "break_end") return ["break_start", "clock_out"];
+    return [];
+  }
+
+  function renderMobileTimeClockPage() {
+    const activeEmployees = state.employees.filter((employee) => employee.status === "active");
+    if (!activeEmployees.some((employee) => employee.id === state.selectedClockEmployeeId)) {
+      state.selectedClockEmployeeId = "";
+    }
+    const employeeOptions = activeEmployees.map((employee) =>
+      `<option value="${employee.id}" ${state.selectedClockEmployeeId === employee.id ? "selected" : ""}>${escapeHtml(employee.full_name)}</option>`
+    ).join("");
+    const lastPunch = state.latestTimePunches.find((punch) => punch.employee_id === state.selectedClockEmployeeId);
+    const nextPunchTypes = state.timeClockReady ? getNextTimePunchTypes(lastPunch?.punch_type) : [];
+    const punchButtons = nextPunchTypes.map((type) =>
+      `<button class="button ${type === "clock_out" ? "button-secondary" : "button-primary"} clock-action-button" type="button" data-punch-type="${type}" ${state.clockSaving ? "disabled" : ""}>${escapeHtml(timePunchLabels[type])}</button>`
+    ).join("");
+    const lastPunchDescription = lastPunch
+      ? `${escapeHtml(timePunchLabels[lastPunch.punch_type] || lastPunch.punch_type)} · ${formatDateTime(lastPunch.punched_at)}`
+      : "Nenhuma marcação anterior";
+    const currentStatus = !lastPunch || lastPunch.punch_type === "clock_out"
+      ? "Jornada encerrada"
+      : lastPunch.punch_type === "break_start"
+        ? "Em intervalo"
+        : "Jornada em andamento";
+    const clockError = state.timeClockError
+      ? `<div class="quick-empty clock-error"><strong>Não foi possível preparar o ponto.</strong><span>Execute a versão atualizada de schema.sql no SQL Editor do Supabase e tente novamente.<br><small>${escapeHtml(state.timeClockError)}</small></span><button id="retry-clock" class="button button-secondary" type="button">Tentar novamente</button></div>`
+      : "";
+    app.innerHTML = `
+      <div class="quick-mobile-shell">
+        ${renderMobileHeader()}
+        <main class="quick-mobile-main">
+          <section class="quick-intro">
+            <span class="quick-eyebrow">Equipe Emcol</span>
+            <h1>Controle de ponto</h1>
+            <p>Registre entrada, intervalos e saída pelo celular.</p>
+          </section>
+          ${clockError}
+          ${state.timeClockReady ? `<section class="quick-employee-card clock-employee-card">
+            <label for="clock-employee"><strong>1.</strong> Funcionário</label>
+            <select id="clock-employee" ${activeEmployees.length ? "" : "disabled"} required>
+              <option value="">${activeEmployees.length ? "Selecione seu nome" : "Nenhum funcionário ativo cadastrado"}</option>
+              ${employeeOptions}
+            </select>
+            ${activeEmployees.length ? '<span class="quick-hint">A identificação é feita pela seleção do funcionário, não por login individual.</span>' : '<span class="quick-hint">Peça ao responsável para cadastrar ou ativar seu funcionário.</span>'}
+          </section>
+          ${!activeEmployees.length
+            ? '<div class="quick-empty"><strong>Nenhum funcionário ativo cadastrado.</strong><span>Peça ao responsável para cadastrar ou ativar o funcionário antes de registrar o ponto.</span></div>'
+            : state.selectedClockEmployeeId ? `<section class="clock-status-card">
+            <span class="quick-eyebrow">Situação atual</span>
+            <strong>${currentStatus}</strong>
+            <span>Última marcação: ${lastPunchDescription}</span>
+          </section>
+          <section class="clock-actions">
+            <span class="quick-section-label">2. Registrar marcação</span>
+            <div class="clock-action-list">${punchButtons}</div>
+          </section>` : '<div class="quick-empty"><strong>Selecione seu nome para continuar.</strong><span>O horário será registrado pelo servidor após confirmar a marcação.</span></div>'}` : ""}
+        </main>
+        <footer class="quick-mobile-footer">Emcol · O horário é registrado pelo banco de dados.</footer>
+      </div>`;
+
+    attachMobileHeaderListeners();
+    app.querySelector("#retry-clock")?.addEventListener("click", () => void loadDashboard());
+    app.querySelector("#clock-employee")?.addEventListener("change", (event) => {
+      state.selectedClockEmployeeId = event.target.value;
+      renderMobileTimeClockPage();
+    });
+    app.querySelectorAll("[data-punch-type]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (state.clockSaving || !state.selectedClockEmployeeId) return;
+        state.clockSaving = true;
+        button.disabled = true;
+        button.textContent = "Registrando...";
+        const { error } = await state.client.rpc("record_time_punch", {
+          p_employee_id: state.selectedClockEmployeeId,
+          p_punch_type: button.dataset.punchType
+        });
+        if (error) {
+          state.clockSaving = false;
+          showToast(error.message.includes("invalid_time_punch")
+            ? "Essa marcação não corresponde à próxima etapa da jornada."
+            : error.message.includes("employee_not_active")
+              ? "Funcionário inativo. Selecione um funcionário ativo."
+              : "Não foi possível registrar o ponto. Tente novamente.", true);
+          console.error("Falha ao registrar ponto:", error.message);
+          renderMobileTimeClockPage();
+          return;
+        }
+        const { data: latestPunches, error: refreshError } = await state.client.rpc("get_latest_time_punches");
+        state.clockSaving = false;
+        if (refreshError) {
+          state.timeClockReady = false;
+          state.timeClockError = refreshError.message;
+          showToast("Ponto registrado, mas não foi possível atualizar a situação.", true);
+          console.error("Falha ao atualizar o estado do ponto:", refreshError.message);
+        } else {
+          state.latestTimePunches = latestPunches || [];
+          showToast(`${timePunchLabels[button.dataset.punchType]} registrada.`);
+        }
+        renderMobileTimeClockPage();
+      });
+    });
+  }
+
   function renderDashboard() {
     if (isMobileLayout()) {
-      renderMobileWithdrawalPage();
+      if (state.mobileView === "clock") renderMobileTimeClockPage();
+      else renderMobileWithdrawalPage();
       return;
     }
     const user = state.session.user;
@@ -800,7 +1017,8 @@
       ["vacations", icons.calendar, "Férias"],
       ["vehicles", icons.car, "Veículos"],
       ["fuelings", icons.fuel, "Abastecimentos"],
-      ["withdrawals", icons.swap, "Retiradas por funcionário"]
+      ["withdrawals", icons.swap, "Retiradas por funcionário"],
+      ["timeclock", icons.clock, "Controle de ponto"]
     ];
     const content = !state.loadedModules.has(state.activeModule)
       ? renderModuleLoadingPage()
@@ -810,6 +1028,8 @@
           ? renderSuppliesPage()
           : state.activeModule === "withdrawals"
             ? renderWithdrawalsPage()
+            : state.activeModule === "timeclock"
+              ? renderTimeClockPage()
             : renderRecordsPage();
     app.innerHTML = `
       <div class="app-shell">
@@ -915,7 +1135,21 @@
         state.search = event.target.value;
         app.querySelector("#withdrawals-body").innerHTML = renderWithdrawalRows();
       });
+    } else if (state.activeModule === "timeclock") {
+      app.querySelector("#time-punch-date").addEventListener("change", (event) => {
+        state.timeClockDate = event.target.value;
+        renderDashboard();
+      });
+      app.querySelector("#time-punch-search").addEventListener("input", (event) => {
+        state.timePunchSearch = event.target.value;
+        app.querySelector("#time-punches-body").innerHTML = renderTimePunchRows();
+        const rows = filteredTimePunches();
+        app.querySelector(".table-footer").textContent = `${rows.length} ${rows.length === 1 ? "marcação exibida" : "marcações exibidas"} · Nesta versão não há edição nem cálculo de horas extras.`;
+      });
     } else {
+      if (state.activeModule === "employees") {
+        app.querySelector("#import-employees").addEventListener("click", openEmployeeImportModal);
+      }
       app.querySelector("#new-record").addEventListener("click", openNewRecordModal);
       app.querySelector("#record-search").addEventListener("input", (event) => {
         state.search = event.target.value;
@@ -1191,6 +1425,263 @@
     if (state.activeModule === "fuelings") openFuelingModal();
   }
 
+  function detectCsvDelimiter(text) {
+    const header = String(text).replace(/^\uFEFF/, "").split(/\r?\n/).find((line) => line.trim()) || "";
+    const counts = { ";": 0, ",": 0, "\t": 0 };
+    let quoted = false;
+    for (let index = 0; index < header.length; index += 1) {
+      const character = header[index];
+      if (character === '"' && header[index + 1] === '"' && quoted) {
+        index += 1;
+      } else if (character === '"') {
+        quoted = !quoted;
+      } else if (!quoted && Object.prototype.hasOwnProperty.call(counts, character)) {
+        counts[character] += 1;
+      }
+    }
+    return Object.entries(counts).sort((first, second) => second[1] - first[1])[0][0];
+  }
+
+  function parseCsvRows(text, delimiter) {
+    const source = String(text).replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let quoted = false;
+    for (let index = 0; index < source.length; index += 1) {
+      const character = source[index];
+      if (quoted) {
+        if (character === '"' && source[index + 1] === '"') {
+          cell += '"';
+          index += 1;
+        } else if (character === '"') {
+          quoted = false;
+        } else {
+          cell += character;
+        }
+      } else if (character === '"' && cell.length === 0) {
+        quoted = true;
+      } else if (character === delimiter) {
+        row.push(cell);
+        cell = "";
+      } else if (character === "\n" || character === "\r") {
+        if (character === "\r" && source[index + 1] === "\n") index += 1;
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = "";
+      } else {
+        cell += character;
+      }
+    }
+    if (quoted) throw new Error("O arquivo contém aspas sem fechamento.");
+    if (cell.length || row.length) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  function normalizeCsvHeader(value) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("pt-BR")
+      .replace(/[^a-z0-9]/g, "");
+  }
+
+  function parseCsvAdmissionDate(value) {
+    const text = String(value || "").trim();
+    if (!text) return null;
+    let parts;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      parts = text.split("-").map(Number);
+    } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(text)) {
+      const [day, month, year] = text.split("/").map(Number);
+      parts = [year, month, day];
+    } else {
+      return false;
+    }
+    const [year, month, day] = parts;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return false;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  function parseEmployeeCsv(text) {
+    const rows = parseCsvRows(text, detectCsvDelimiter(text)).filter((row) => row.some((value) => String(value).trim()));
+    if (rows.length < 2) throw new Error("O CSV deve conter um cabeçalho e pelo menos uma linha de funcionário.");
+    if (rows.length > 1001) throw new Error("O arquivo pode conter no máximo 1.000 funcionários por importação.");
+    const fields = {
+      nome: "full_name",
+      nomecompleto: "full_name",
+      name: "full_name",
+      fullname: "full_name",
+      matricula: "employee_number",
+      registro: "employee_number",
+      employeenumber: "employee_number",
+      cargo: "position",
+      funcao: "position",
+      position: "position",
+      setor: "department",
+      departamento: "department",
+      department: "department",
+      admissao: "admission_date",
+      dataadmissao: "admission_date",
+      admissiondate: "admission_date",
+      status: "status",
+      situacao: "status"
+    };
+    const columns = rows[0].map((header) => fields[normalizeCsvHeader(header)] || null);
+    if (!columns.includes("full_name")) {
+      throw new Error("Não encontrei a coluna obrigatória Nome. Use o modelo CSV para conferir os cabeçalhos.");
+    }
+
+    const existingNumbers = new Set(state.employees
+      .map((employee) => String(employee.employee_number || "").trim().toLocaleLowerCase("pt-BR"))
+      .filter(Boolean));
+    const seenNumbers = new Set();
+    const employees = [];
+    const errors = [];
+    rows.slice(1).forEach((row, index) => {
+      const raw = {};
+      columns.forEach((field, columnIndex) => {
+        if (field && raw[field] === undefined) raw[field] = String(row[columnIndex] || "").trim();
+      });
+      const rowNumber = index + 2;
+      const name = raw.full_name || "";
+      const number = raw.employee_number || "";
+      const rowErrors = [];
+      if (!name) rowErrors.push("nome obrigatório");
+      if (name.length > 160) rowErrors.push("nome excede 160 caracteres");
+      if (number.length > 40) rowErrors.push("matrícula excede 40 caracteres");
+      if (number) {
+        const key = number.toLocaleLowerCase("pt-BR");
+        if (existingNumbers.has(key)) rowErrors.push("matrícula já cadastrada");
+        else if (seenNumbers.has(key)) rowErrors.push("matrícula duplicada no arquivo");
+        seenNumbers.add(key);
+      }
+      for (const [field, label, maxLength] of [
+        ["position", "cargo", 100],
+        ["department", "setor", 100]
+      ]) {
+        if ((raw[field] || "").length > maxLength) rowErrors.push(`${label} excede ${maxLength} caracteres`);
+      }
+      const admissionDate = parseCsvAdmissionDate(raw.admission_date);
+      if (admissionDate === false) rowErrors.push("data de admissão inválida (use DD/MM/AAAA ou AAAA-MM-DD)");
+      const rawStatus = (raw.status || "ativo")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLocaleLowerCase("pt-BR");
+      const status = ["ativo", "ativa", "active"].includes(rawStatus)
+        ? "active"
+        : ["inativo", "inativa", "inactive"].includes(rawStatus)
+          ? "inactive"
+          : null;
+      if (!status) rowErrors.push("situação inválida (use ativo ou inativo)");
+      if (rowErrors.length) {
+        errors.push(`Linha ${rowNumber}: ${rowErrors.join(", ")}.`);
+        return;
+      }
+      employees.push({
+        full_name: name,
+        employee_number: number || null,
+        position: raw.position || null,
+        department: raw.department || null,
+        admission_date: admissionDate,
+        status
+      });
+    });
+    return { employees, errors };
+  }
+
+  function renderEmployeeImportPreview(result) {
+    const errorList = result.errors.length
+      ? `<ul class="import-errors">${result.errors.slice(0, 12).map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul>${result.errors.length > 12 ? `<p class="helper-text">E mais ${result.errors.length - 12} linha(s) com erro.</p>` : ""}`
+      : "";
+    const employeeList = result.employees.length
+      ? `<ul class="import-sample">${result.employees.slice(0, 5).map((employee) => `<li><strong>${escapeHtml(employee.full_name)}</strong><span>${escapeHtml(employee.employee_number || "Sem matrícula")}</span></li>`).join("")}</ul>`
+      : '<p class="helper-text">Nenhum funcionário válido para importar.</p>';
+    return `<p><strong>${result.employees.length}</strong> válido(s) para importar · <strong>${result.errors.length}</strong> com erro (serão ignorados).</p><div class="import-preview-heading">Prévia dos válidos</div>${employeeList}${errorList}`;
+  }
+
+  function downloadEmployeeCsvTemplate() {
+    const content = "\uFEFFnome;matricula;cargo;setor;data_admissao;status\r\nExemplo Funcionário;001;Auxiliar;Operação;15/01/2024;ativo\r\n";
+    const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "modelo-funcionarios.csv";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function openEmployeeImportModal() {
+    let pendingEmployees = [];
+    let fileReadToken = 0;
+    showModal("Importar funcionários", "Envie um CSV com prévia e validação por linha.", `
+      <form id="employee-import-form">
+        <div class="form-grid">
+          <div class="form-field full"><label for="employee-csv-file">Arquivo CSV</label><input id="employee-csv-file" type="file" accept=".csv,text/csv" required><span class="helper-text">Até 2 MB e 1.000 funcionários. Aceita vírgula ou ponto e vírgula como separador.</span></div>
+          <div class="form-field full"><button id="download-employee-template" class="button button-secondary" type="button">Baixar modelo CSV</button></div>
+          <div id="employee-import-preview" class="employee-import-preview full" aria-live="polite">Selecione um arquivo para conferir a prévia.</div>
+        </div>
+        <div class="form-actions"><button class="button button-secondary" type="button" data-dismiss>Cancelar</button><button id="employee-import-submit" class="button button-primary" type="submit" disabled>Importar válidos</button></div>
+      </form>`);
+    app.querySelector("[data-dismiss]").addEventListener("click", closeModal);
+    app.querySelector("#download-employee-template").addEventListener("click", downloadEmployeeCsvTemplate);
+    const fileInput = app.querySelector("#employee-csv-file");
+    const preview = app.querySelector("#employee-import-preview");
+    const submit = app.querySelector("#employee-import-submit");
+    fileInput.addEventListener("change", async () => {
+      const readToken = ++fileReadToken;
+      const file = fileInput.files?.[0];
+      pendingEmployees = [];
+      submit.disabled = true;
+      if (!file) {
+        preview.textContent = "Selecione um arquivo para conferir a prévia.";
+        return;
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        preview.textContent = "O arquivo excede o limite de 2 MB.";
+        return;
+      }
+      try {
+        const result = parseEmployeeCsv(await file.text());
+        if (readToken !== fileReadToken) return;
+        pendingEmployees = result.employees;
+        preview.innerHTML = renderEmployeeImportPreview(result);
+        submit.disabled = pendingEmployees.length === 0;
+        submit.textContent = `Importar ${pendingEmployees.length} válido(s)`;
+      } catch (error) {
+        if (readToken !== fileReadToken) return;
+        preview.textContent = error.message || "Não foi possível ler esse arquivo CSV.";
+        console.error("Falha ao validar CSV de funcionários:", error);
+      }
+    });
+    app.querySelector("#employee-import-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!pendingEmployees.length) return;
+      submit.disabled = true;
+      submit.textContent = "Importando...";
+      const { error } = await state.client.from("employees").insert(pendingEmployees);
+      if (error) {
+        submit.disabled = false;
+        submit.textContent = `Importar ${pendingEmployees.length} válido(s)`;
+        showToast(error.code === "23505"
+          ? "Uma matrícula do arquivo já foi cadastrada. Atualize a lista e tente novamente."
+          : "Não foi possível importar os funcionários. Confira os dados e tente novamente.", true);
+        console.error("Falha ao importar funcionários:", error.message);
+        return;
+      }
+      const importedCount = pendingEmployees.length;
+      closeModal();
+      showToast(`${importedCount} funcionário(s) importado(s).`);
+      await loadDashboard();
+    });
+  }
+
   function openEmployeeModal(employee = null) {
     const editing = Boolean(employee);
     showModal(editing ? "Editar funcionário" : "Cadastrar funcionário",
@@ -1402,7 +1893,8 @@
       results = await Promise.all([
         state.client.from("ppe_items").select("id,name,equipment_type,category,current_stock,minimum_stock").order("name"),
         state.client.from("employees").select("id,full_name,status").eq("status", "active").order("full_name"),
-        state.client.from("supply_items").select("id,name,category,unit,current_stock,minimum_stock").order("name")
+        state.client.from("supply_items").select("id,name,category,unit,current_stock,minimum_stock").order("name"),
+        state.client.rpc("get_latest_time_punches")
       ]);
     } else if (moduleId === "ppe") {
       results = await Promise.all([
@@ -1430,6 +1922,11 @@
         .eq("movement_type", "exit")
         .order("created_at", { ascending: false })
         .limit(1000)];
+    } else if (moduleId === "timeclock") {
+      results = [await state.client.from("time_punches")
+        .select("id,employee_id,punch_type,punched_at,employees(full_name)")
+        .order("punched_at", { ascending: false })
+        .limit(1000)];
     } else {
       results = await Promise.all([
         state.client.from("fuelings").select("id,vehicle_id,fueled_at,odometer,fuel_type,liters,unit_price,total_cost,station,notes,vehicles(plate,model)").order("fueled_at", { ascending: false }).limit(500),
@@ -1438,9 +1935,11 @@
     }
 
     if (requestToken !== state.loadToken) return;
-    const failedResult = results.find((result) => result.error);
+    const failedResult = results.slice(0, mobileLayout ? 3 : results.length).find((result) => result.error);
     if (failedResult) {
-      const moduleTitle = mobileLayout ? "retirada rápida" : moduleDetails[moduleId].title.toLocaleLowerCase("pt-BR");
+      const moduleTitle = mobileLayout
+        ? state.mobileView === "clock" ? "controle de ponto" : "retirada rápida"
+        : moduleDetails[moduleId].title.toLocaleLowerCase("pt-BR");
       if (state.loadedModules.has(moduleId)) {
         console.error(`Falha ao atualizar ${moduleTitle}:`, failedResult.error.message);
         showToast(`Não foi possível atualizar ${moduleTitle}. Exibindo os últimos dados carregados.`, true);
@@ -1456,6 +1955,10 @@
       state.items = results[0].data || [];
       state.employees = results[1].data || [];
       state.supplyItems = results[2].data || [];
+      state.timeClockReady = !results[3].error;
+      state.timeClockError = results[3].error?.message || "";
+      state.latestTimePunches = results[3].data || [];
+      if (results[3].error) console.error("Falha ao carregar o estado do ponto móvel:", results[3].error.message);
     } else if (moduleId === "ppe") {
       state.items = results[0].data || [];
       state.movements = results[1].data || [];
@@ -1472,6 +1975,8 @@
       state.vehicles = results[0].data || [];
     } else if (moduleId === "withdrawals") {
       state.withdrawals = results[0].data || [];
+    } else if (moduleId === "timeclock") {
+      state.timePunches = results[0].data || [];
     } else {
       state.fuelings = results[0].data || [];
       state.vehicles = results[1].data || [];
@@ -1512,9 +2017,18 @@
         state.vehicles = [];
         state.fuelings = [];
         state.withdrawals = [];
+        state.timePunches = [];
+        state.latestTimePunches = [];
         state.selectedWithdrawalEmployeeId = "";
+        state.selectedClockEmployeeId = "";
         state.quickWithdrawalType = "ppe";
         state.quickWithdrawalSearch = "";
+        state.mobileView = "withdrawal";
+        state.timeClockDate = "";
+        state.timePunchSearch = "";
+        state.timeClockReady = false;
+        state.timeClockError = "";
+        state.clockSaving = false;
       }
       state.session = session;
       if (!sessionInitialized || event === "INITIAL_SESSION") return;

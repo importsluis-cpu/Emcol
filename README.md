@@ -27,11 +27,13 @@ O endpoint `/api/config` entrega somente a URL do projeto e a chave pública nec
 
 ## Uso no celular
 
-Em telas de celular, o sistema abre uma tela simplificada somente para retiradas: EPI/EPC por funcionário ou materiais de consumo. O painel completo de cadastros e gestão permanece disponível no navegador do computador.
+Em telas de celular, use a navegação no topo para alternar entre **Retirada** (EPI/EPC por funcionário ou materiais) e **Ponto** (entrada, início/fim do intervalo e saída). O painel completo de cadastros e gestão permanece disponível no computador.
 
 ## Módulos disponíveis
 
 - **Funcionários:** cadastro de nome, matrícula, cargo, setor, admissão e situação. A inativação preserva os registros relacionados.
+- **Importação de funcionários:** envie CSV com prévia e validação por linha; matrículas duplicadas são rejeitadas. O modelo baixável usa `nome;matricula;cargo;setor;data_admissao;status`, e as datas aceitas são `DD/MM/AAAA` ou `AAAA-MM-DD`.
+- **Controle de ponto:** registre pelo celular entrada, início/fim do intervalo e saída; o painel permite consultar as marcações por funcionário e data. O banco valida a sequência e grava o horário do servidor.
 - **Férias:** programação por funcionário, período, observações e situação (programada, aprovada, concluída ou cancelada). A duração exibida é em dias corridos; regras de aquisição, saldo legal e aprovação não são calculadas automaticamente.
 - **EPIs e EPCs:** cadastro por tipo, estoque mínimo, alertas, entradas e retiradas vinculadas a funcionário.
 - **Materiais e consumíveis:** estoque independente para itens como sabão e açúcar, com unidade, nível mínimo e registro de entradas e consumo.
@@ -42,3 +44,5 @@ Em telas de celular, o sistema abre uma tela simplificada somente para retiradas
 - Atualizações de estoque e hodômetro com validação transacional no banco.
 
 Movimentações antigas registradas apenas com nome livre continuam no histórico. O vínculo com o cadastro do funcionário passa a valer para novas retiradas.
+
+O ponto identifica o funcionário pela seleção feita no aparelho; não há vínculo com login individual nesta versão. O módulo registra eventos, mas não permite ajustes, apuração de horas extras ou cálculo de folha e não substitui uma solução de ponto com validação legal. Revise as marcações antes de usá-las em processos oficiais.
