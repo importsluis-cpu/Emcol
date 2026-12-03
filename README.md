@@ -11,7 +11,7 @@ Aplicação web responsiva para gestão de funcionários, férias, EPIs e EPCs, 
 
 ## Abrir a aplicação
 
-Sirva a pasta como um site estático por HTTPS (por exemplo, com a extensão Live Server do VS Code para desenvolvimento). Abra a página, informe a URL do Supabase e a chave pública e entre com a conta criada pelo administrador. A conexão fica salva no armazenamento local do navegador; os cadastros e movimentações ficam no banco compartilhado.
+Sirva a pasta como um site estático por HTTPS (por exemplo, com a extensão Live Server do VS Code para desenvolvimento). Abra a página, informe a URL do Supabase e a chave pública e entre com a conta criada pelo administrador. A conexão fica salva no armazenamento local do navegador; os cadastros e movimentações ficam no banco compartilhado. Para trocar a conexão, limpe os dados do site deste domínio no navegador e configure novamente.
 
 ## Publicar no GitHub e Vercel
 

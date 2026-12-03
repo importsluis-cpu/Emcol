@@ -117,7 +117,6 @@
   }
 
   function renderLogin(message = "") {
-    const config = getSettings();
     app.innerHTML = `
       <section class="auth-wrap">
         <div class="auth-story">
@@ -146,7 +145,6 @@
               <button id="login-button" class="button button-primary" style="width:100%;margin-top:22px;padding:12px" type="submit">Entrar</button>
             </form>
             <div class="auth-foot">Acesso liberado pelo administrador do sistema.</div>
-            ${config ? '<button id="change-connection" class="button button-plain" style="margin-top:18px">Alterar conexão</button>' : ""}
           </div>
         </div>
       </section>`;
@@ -167,11 +165,6 @@
       }
     });
 
-    app.querySelector("#change-connection")?.addEventListener("click", () => {
-      localStorage.removeItem(storageKey);
-      state.client = null;
-      renderSetup();
-    });
   }
 
   function formatDate(value) {
