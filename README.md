@@ -11,7 +11,7 @@ Aplicação web responsiva para gestão de funcionários, férias, EPIs e EPCs, 
 
 ## Abrir a aplicação
 
-Sirva a pasta como um site estático por HTTPS (por exemplo, com a extensão Live Server do VS Code para desenvolvimento). Abra a página, informe a URL do Supabase e a chave pública e entre com a conta criada pelo administrador. A conexão fica salva no armazenamento local do navegador; os cadastros e movimentações ficam no banco compartilhado. Para trocar a conexão, limpe os dados do site deste domínio no navegador e configure novamente.
+Sirva a pasta como um site estático por HTTPS (por exemplo, com a extensão Live Server do VS Code para desenvolvimento). Se a configuração central não estiver definida no Vercel, informe a URL do Supabase e a chave pública; nesse caso, a conexão fica salva somente neste navegador. Para trocar a conexão local, limpe os dados do site deste domínio no navegador.
 
 ## Publicar no GitHub e Vercel
 
@@ -20,9 +20,10 @@ Este projeto é estático e não precisa ser compilado: o `index.html` está na 
 1. Envie esta pasta para um repositório GitHub. Mantenha-o privado se não quiser compartilhar o código.
 2. No Vercel, escolha **Add New → Project** e importe o repositório.
 3. Use a pasta raiz como **Root Directory** e o preset **Other**. Não é necessário instalar dependências nem configurar um comando de build; confirme que a saída publicada inclui o `index.html` da raiz.
-4. Conclua o deploy. Na primeira abertura do site, informe a Project URL e a chave pública do Supabase e entre com uma conta autorizada.
+4. Em **Settings → Environment Variables**, cadastre `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` para Production (e Preview, se necessário) e faça um novo deploy. Use somente a chave pública `publishable`/`anon`.
+5. Abra o site em qualquer dispositivo e entre com uma conta autorizada. A configuração será carregada automaticamente pelo endpoint `/api/config`.
 
-Não adicione chaves secretas ou `service_role` ao repositório nem às configurações do site. O `.gitignore` exclui arquivos `.env*` e a pasta `.vercel`; a chave pública é configurada pelo usuário no navegador.
+O endpoint `/api/config` entrega somente a URL do projeto e a chave pública necessária ao navegador; esses valores são públicos por natureza. Nunca configure nem exponha uma chave `service_role` ou `sb_secret_`. O `.gitignore` exclui arquivos `.env*` e a pasta `.vercel`.
 
 ## Uso no celular
 

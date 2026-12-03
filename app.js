@@ -65,13 +65,26 @@
     }
   }
 
-  function renderSetup() {
+  async function getSharedSettings() {
+    if (window.location.protocol === "file:") return null;
+    const response = await fetch("/api/config", { cache: "no-store" });
+    if (response.status === 404 || response.status === 503) return null;
+    if (!response.ok) throw new Error(`Configuração central indisponível (${response.status}).`);
+    const config = await response.json();
+    if (!config || typeof config.url !== "string" || typeof config.key !== "string" || !config.url || !config.key) {
+      throw new Error("A configuração central do Supabase está incompleta.");
+    }
+    return config;
+  }
+
+  function renderSetup(message = "") {
     app.innerHTML = `
       <section class="center-screen">
         <div class="setup-card">
           ${brand()}
           <h1>Conecte seu espaço de trabalho</h1>
-          <p>Informe a URL do projeto Supabase e a chave pública (publishable/anon) para conectar sua equipe. A configuração fica salva somente neste navegador.</p>
+          <p>Informe a URL do projeto Supabase e a chave pública (publishable/anon). Quando configuradas no Vercel, elas serão carregadas automaticamente em todos os dispositivos.</p>
+          ${message ? `<p class="helper-text" role="alert">${escapeHtml(message)}</p>` : ""}
           <form id="setup-form">
             <div class="form-field">
               <label for="project-url">URL do projeto</label>
@@ -112,7 +125,7 @@
         showToast("Não foi possível salvar a conexão neste navegador.", true);
         return;
       }
-      connect();
+      connect({ url, key });
     });
   }
 
@@ -1442,8 +1455,7 @@
     renderDashboard();
   }
 
-  function connect() {
-    const config = getSettings();
+  function connect(config = getSettings()) {
     if (!config) {
       renderSetup();
       return;
@@ -1457,7 +1469,6 @@
       state.client = window.supabase.createClient(config.url, config.key);
     } catch (error) {
       console.error("Falha ao iniciar a conexão Supabase:", error);
-      localStorage.removeItem(storageKey);
       renderSetup();
       showToast("Configuração Supabase inválida. Confira os dados e tente novamente.", true);
       return;
@@ -1490,6 +1501,21 @@
     });
   }
 
+  async function initializeConnection() {
+    const localConfig = getSettings();
+    try {
+      const sharedConfig = await getSharedSettings();
+      connect(sharedConfig || localConfig);
+    } catch (error) {
+      console.error("Não foi possível carregar a configuração compartilhada do Supabase:", error);
+      if (localConfig) {
+        connect(localConfig);
+        return;
+      }
+      renderSetup("Não foi possível carregar a configuração central. Tente novamente ou informe os dados manualmente.");
+    }
+  }
+
   let lastMobileLayout = isMobileLayout();
   window.addEventListener("resize", () => {
     const mobileLayout = isMobileLayout();
@@ -1498,5 +1524,5 @@
     if (state.session) void loadDashboard();
   });
 
-  connect();
+  void initializeConnection();
 })();
